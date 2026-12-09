@@ -8,9 +8,12 @@ An immersive, spatial-first Indian Railway 3D booking platform built with **Reac
 
 ## Walkthrough Video
 
-https://github.com/RA2112702010007AD/railverse-3d/raw/main/docs/railverse-3d-walkthrough.webm
 
-- [Download / View `docs/railverse-3d-walkthrough.webm`](./docs/railverse-3d-walkthrough.webm) (`1280×720`, 18 MB)
+
+https://github.com/user-attachments/assets/cc278c28-5dc6-4517-8f02-5e8b7ea118dd
+
+
+
 
 ---
 
