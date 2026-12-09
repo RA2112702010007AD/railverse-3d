@@ -1,0 +1,394 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum CoachClassCode {
+  CC
+  EC
+  FIRST_AC
+  SECOND_AC
+  THIRD_AC
+  SL
+}
+
+enum BerthPosition {
+  LOWER
+  MIDDLE
+  UPPER
+  SIDE_LOWER
+  SIDE_UPPER
+  WINDOW
+  AISLE
+  CABIN
+}
+
+enum BerthStatus {
+  AVAILABLE
+  SELECTED
+  UNAVAILABLE
+  DEMO_RESERVED
+}
+
+enum BookingStatus {
+  INITIATED
+  PENDING_PAYMENT
+  CONFIRMED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  INITIATED
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUND_REQUESTED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  UPI
+  CARD
+  NETBANKING
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+  IN_APP
+}
+
+model User {
+  id            String         @id @default(cuid())
+  fullName      String
+  email         String         @unique
+  phone         String?
+  passwordHash  String
+  role          UserRole       @default(USER)
+  refreshTokens RefreshToken[]
+  passengers    Passenger[]
+  bookings      Booking[]
+  notifications Notification[]
+  auditLogs     AuditLog[]     @relation("AuditActor")
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model Station {
+  id           String      @id @default(cuid())
+  code         String      @unique
+  name         String
+  city         String
+  state        String
+  zone         String
+  platforms    Int         @default(4)
+  originTrains Train[]     @relation("TrainOrigin")
+  destTrains   Train[]     @relation("TrainDestination")
+  routeStops   RouteStop[]
+  createdAt    DateTime    @default(now())
+}
+
+model Train {
+  id               String       @id @default(cuid())
+  trainNumber      String       @unique
+  name             String
+  journeyName      String
+  durationLabel    String
+  trainType        String
+  departureTime    String
+  arrivalTime      String
+  boardingPlatform String
+  originId         String
+  destinationId    String
+  origin           Station      @relation("TrainOrigin", fields: [originId], references: [id])
+  destination      Station      @relation("TrainDestination", fields: [destinationId], references: [id])
+  route            TrainRoute?
+  classes          TrainClass[]
+  coaches          TrainCoach[]
+  journeys         Journey[]
+  bookings         Booking[]
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+}
+
+model TrainRoute {
+  id      String      @id @default(cuid())
+  trainId String      @unique
+  train   Train       @relation(fields: [trainId], references: [id], onDelete: Cascade)
+  totalKm Int
+  stops   RouteStop[]
+}
+
+model RouteStop {
+  id            String     @id @default(cuid())
+  routeId       String
+  stationId     String
+  sequence      Int
+  arrivalTime   String?
+  departureTime String?
+  distanceKm    Int
+  platform      String
+  haltMinutes   Int        @default(2)
+  route         TrainRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  station       Station    @relation(fields: [stationId], references: [id])
+
+  @@unique([routeId, sequence])
+}
+
+model TrainClass {
+  id              String         @id @default(cuid())
+  trainId         String
+  classCode       CoachClassCode
+  className       String
+  displaySubtitle String
+  layoutLabel     String
+  perkLabel       String
+  baseFareInr     Int
+  train           Train          @relation(fields: [trainId], references: [id], onDelete: Cascade)
+  coaches         TrainCoach[]
+  fares           Fare[]
+  availabilities  Availability[]
+
+  @@unique([trainId, classCode])
+}
+
+model TrainCoach {
+  id              String         @id @default(cuid())
+  trainId         String
+  trainClassId    String
+  coachNumber     String
+  classCode       CoachClassCode
+  className       String
+  displaySubtitle String
+  layoutLabel     String
+  perkLabel       String
+  fareInr         Int
+  trackOffsetX    Float
+  accentHex       String
+  train           Train          @relation(fields: [trainId], references: [id], onDelete: Cascade)
+  trainClass      TrainClass     @relation(fields: [trainClassId], references: [id], onDelete: Cascade)
+  seats           CoachSeat[]
+
+  @@unique([trainId, coachNumber])
+}
+
+model CoachSeat {
+  id                String             @id @default(cuid())
+  coachId           String
+  code              String
+  berthNumber       Int
+  row               Int
+  column            Int
+  bayNumber         Int?
+  position          BerthPosition
+  status            BerthStatus        @default(AVAILABLE)
+  fareInr           Int
+  localX            Float
+  localY            Float
+  localZ            Float
+  windowSide        String             @default("NORTH")
+  coach             TrainCoach         @relation(fields: [coachId], references: [id], onDelete: Cascade)
+  bookingPassengers BookingPassenger[]
+
+  @@unique([coachId, code])
+  @@index([coachId, status])
+}
+
+model Journey {
+  id             String         @id @default(cuid())
+  trainId        String
+  departureDate  String
+  status         String         @default("SCHEDULED")
+  train          Train          @relation(fields: [trainId], references: [id], onDelete: Cascade)
+  availabilities Availability[]
+  bookings       Booking[]
+  createdAt      DateTime       @default(now())
+
+  @@unique([trainId, departureDate])
+}
+
+model Availability {
+  id             String     @id @default(cuid())
+  journeyId      String
+  trainClassId   String
+  totalUnits     Int
+  availableUnits Int
+  lockedUnits    Int        @default(0)
+  version        Int        @default(0)
+  journey        Journey    @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  trainClass     TrainClass @relation(fields: [trainClassId], references: [id], onDelete: Cascade)
+  updatedAt      DateTime   @updatedAt
+
+  @@unique([journeyId, trainClassId])
+}
+
+model Fare {
+  id                String     @id @default(cuid())
+  trainClassId      String
+  baseFareInr       Int
+  cateringInr       Int        @default(0)
+  gstPercent        Float      @default(5)
+  convenienceFeeInr Int        @default(35)
+  currency          String     @default("INR")
+  isActive          Boolean    @default(true)
+  trainClass        TrainClass @relation(fields: [trainClassId], references: [id], onDelete: Cascade)
+  createdAt         DateTime   @default(now())
+
+  @@index([trainClassId, isActive])
+}
+
+model Passenger {
+  id                String             @id @default(cuid())
+  userId            String?
+  fullName          String
+  age               Int
+  gender            String
+  berthPreference   BerthPosition?
+  idProofType       String?
+  user              User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  bookingPassengers BookingPassenger[]
+  createdAt         DateTime           @default(now())
+
+  @@index([userId, fullName])
+}
+
+model Booking {
+  id                 String             @id @default(cuid())
+  bookingReference   String             @unique
+  pnr                String             @unique
+  isDemoBooking      Boolean            @default(true)
+  documentNotice     String             @default("SIMULATED DEMO BOOKING — NOT A VALID INDIAN RAILWAYS TRAVEL DOCUMENT")
+  userId             String
+  journeyId          String
+  trainId            String
+  coachNumber        String
+  classCode          CoachClassCode
+  berthCodes         String[]
+  preferredBerthCode String?
+  allocationNote     String
+  departureDate      String
+  baseFareInr        Int
+  cateringInr        Int
+  gstInr             Int
+  convenienceFeeInr  Int
+  totalFareInr       Int
+  idempotencyKey     String?            @unique
+  status             BookingStatus      @default(INITIATED)
+  expiresAt          DateTime?
+  confirmedAt        DateTime?
+  failedAt           DateTime?
+  cancelledAt        DateTime?
+  refundedAt         DateTime?
+  user               User               @relation(fields: [userId], references: [id])
+  journey            Journey            @relation(fields: [journeyId], references: [id])
+  train              Train              @relation(fields: [trainId], references: [id])
+  passengers         BookingPassenger[]
+  payments           Payment[]
+  cancellation       Cancellation?
+  auditLogs          AuditLog[]
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([journeyId, status])
+  @@index([userId, createdAt])
+  @@index([status, expiresAt])
+}
+
+model BookingPassenger {
+  id                String         @id @default(cuid())
+  bookingId         String
+  passengerId       String?
+  coachSeatId       String?
+  allocatedSeatCode String
+  fullName          String
+  age               Int
+  gender            String
+  berthPreference   BerthPosition?
+  idProofType       String?
+  booking           Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  passenger         Passenger?     @relation(fields: [passengerId], references: [id], onDelete: SetNull)
+  coachSeat         CoachSeat?     @relation(fields: [coachSeatId], references: [id], onDelete: SetNull)
+
+  @@unique([bookingId, coachSeatId])
+}
+
+model Payment {
+  id             String        @id @default(cuid())
+  bookingId      String
+  amountInr      Int
+  currency       String        @default("INR")
+  method         PaymentMethod
+  status         PaymentStatus @default(PENDING)
+  providerName   String        @default("MockPaymentProvider")
+  providerRef    String        @unique
+  idempotencyKey String?       @unique
+  booking        Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+model Cancellation {
+  id                 String    @id @default(cuid())
+  bookingId          String    @unique
+  bookingReference   String
+  pnr                String
+  reason             String
+  status             String    @default("CANCELLED")
+  refundAmountInr    Int
+  cancellationFeeInr Int
+  booking            Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  cancelledAt        DateTime  @default(now())
+  refundedAt         DateTime?
+}
+
+model Notification {
+  id        String              @id @default(cuid())
+  userId    String
+  channel   NotificationChannel @default(IN_APP)
+  title     String
+  message   String
+  pnr       String?
+  read      Boolean             @default(false)
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime            @default(now())
+}
+
+model AuditLog {
+  id            String   @id @default(cuid())
+  entityType    String
+  entityId      String
+  bookingId     String?
+  actorId       String?
+  action        String
+  previousState String?
+  nextState     String?
+  requestId     String?
+  metadata      Json?
+  booking       Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  actor         User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+
+  @@index([bookingId, createdAt])
+  @@index([entityType, entityId])
+}
